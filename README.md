@@ -32,12 +32,18 @@ Từ phiên bản gốc của XD4T (vốn chỉ hỗ trợ tải file đơn gi�
    - Mọi tab mở ra để tải đều được extension kiểm soát và tự động đóng ngay sau khi kích hoạt tải, giữ trình duyệt luôn sạch sẽ.
 4. **Chọn nhanh theo từng Chương / Học phần:**
    - Ô checkbox ngay đầu tiêu đề chương (ví dụ: *▾ Chương 1: Véc-tơ và hình học không gian*) cho phép bạn chọn hoặc bỏ chọn toàn bộ bài giảng của chương đó chỉ với 1 click.
-5. **Hỗ trợ đầy đủ tab Tập tin (/files):**
+5. **Tùy chọn nơi tải xuống linh hoạt (File Explorer / File ZIP / Thư mục con):**
+   - **📁 Chọn thư mục lưu trên máy (File Explorer):** Hộp thoại File Explorer xuất hiện để bạn chọn bất kỳ thư mục nào trên máy tính (Desktop, ổ D, Documents, v.v.), tất cả file sẽ được lưu vào đó.
+   - **📦 Nén trọn bộ thành 1 file ZIP (Khuyên dùng cho Firefox & Chrome):** Tự động gom toàn bộ bài giảng/tài liệu đã chọn vào 1 file ZIP duy nhất. Hộp thoại File Explorer mở lên 1 lần để bạn chọn nơi lưu file ZIP ở bất kỳ ổ đĩa nào!
+   - **📂 Thư mục riêng trong Downloads:** Tự động gom file vào thư mục con theo tên môn học (ví dụ `Downloads/Giai_Tich_2/`).
+   - **⚙️ Nút cài đặt tiện lợi:** Nút ⚙️ trên thanh công cụ cho phép thay đổi cấu hình nơi lưu bất kỳ lúc nào.
+6. **Hỗ trợ đầy đủ tab Tập tin (/files):**
    - Tick chọn nhiều tài liệu môn học và tải về cùng lúc.
-6. **Thanh công cụ nổi hiện đại (by HBM - Dawn):**
+7. **Thanh công cụ nổi hiện đại (by HBM - Dawn):**
    - Hiển thị số lượng mục đã chọn: `Đã chọn: [N]`.
    - Nút **Chọn tất cả** & **Bỏ chọn** hoạt động tức thì.
-   - Nút **Tải đã chọn** hiển thị tiến độ thời gian thực (`⏳ Đang lấy link 1/6...` ➔ `⬇ Đang tải 1/6...`).
+   - Nút **Tải đã chọn** hiển thị tiến độ thời gian thực (`⏳ Lấy link 1/6...` ➔ `⬇ Đang tải 1/6...`).
+   - Nút **⚙️ Cài đặt** tùy chỉnh vị trí lưu file.
    - Chữ ký thương hiệu: **`by HBM - Dawn`**.
 
 ---

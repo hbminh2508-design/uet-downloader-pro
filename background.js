@@ -79,13 +79,41 @@ browserApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
     handleDownload(message).then(sendResponse);
     return true; // Giữ kết nối bất đồng bộ
   }
+  if (message.action === 'fetchBlob') {
+    handleFetchBlob(message.url).then(sendResponse);
+    return true;
+  }
   if (message.action === 'checkForUpdate') {
     checkRemoteUpdate().then(sendResponse);
     return true;
   }
 });
 
-async function handleDownload({ url, filename }) {
+async function handleFetchBlob(url) {
+  try {
+    const res = await fetch(url, { credentials: 'include' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buffer = await res.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const len = bytes.byteLength;
+    const chunkSize = 0x8000;
+    for (let i = 0; i < len; i += chunkSize) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + chunkSize, len)));
+    }
+    const base64 = btoa(binary);
+    return {
+      success: true,
+      base64,
+      contentType: res.headers.get('content-type') || 'application/octet-stream',
+      size: len
+    };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+async function handleDownload({ url, filename, saveAs = false, subfolder = '' }) {
   const tabsApi = (typeof browser !== 'undefined' && browser.tabs) ? browser.tabs : chrome.tabs;
 
   // 1. Tải trực tiếp qua Downloads API (Không mở tab, không bị popup blocker chặn)
@@ -94,12 +122,21 @@ async function handleDownload({ url, filename }) {
       const options = {
         url: url,
         conflictAction: 'uniquify',
-        saveAs: false
+        saveAs: Boolean(saveAs)
       };
 
-      // Chỉ gán tên file nếu đã có đuôi mở rộng hợp lệ (.pdf, .docx, v.v.)
-      if (filename && /\.[a-zA-Z0-9]{2,5}$/i.test(filename)) {
-        options.filename = filename.replace(/[\\/:*?"<>|]/g, '_').trim();
+      // Xử lý tên file và thư mục con
+      let cleanName = filename ? filename.replace(/[\\/:*?"<>|]/g, '_').trim() : '';
+      if (subfolder) {
+        const cleanSub = subfolder.replace(/[\\/:*?"<>|]/g, '_').trim();
+        if (cleanSub) {
+          cleanName = cleanName ? `${cleanSub}/${cleanName}` : cleanSub;
+        }
+      }
+
+      // Chỉ gán tên file nếu có tên hợp lệ
+      if (cleanName) {
+        options.filename = cleanName;
       }
 
       const downloadId = await new Promise((resolve, reject) => {

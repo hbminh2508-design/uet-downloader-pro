@@ -162,3 +162,294 @@
   max-width: 360px !important;
   line-height: 1.4 !important;
 }
+
+/* Nút Cài đặt / Tùy chọn vị trí lưu trên thanh nổi */
+#uetdl-bar button.uetdl-btn-settings {
+  padding: 6px 8px !important;
+  font-size: 14px !important;
+  line-height: 18px !important;
+  background: #f6f8fa !important;
+  border: 1px solid #d0d7de !important;
+  border-radius: 6px !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+}
+
+#uetdl-bar button.uetdl-btn-settings:hover {
+  background: #eef3fc !important;
+  border-color: #0969da !important;
+  color: #0969da !important;
+}
+
+/* ==========================================================================
+   Hộp thoại Modal Chọn Nơi Tải Xuống (File Explorer / ZIP / Thư mục)
+   ========================================================================== */
+.uetdl-modal-overlay {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  background: rgba(15, 23, 42, 0.55) !important;
+  backdrop-filter: blur(2px) !important;
+  z-index: 2147483647 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  animation: uetdl-fade-in 0.2s ease !important;
+}
+
+.uetdl-modal {
+  background: #ffffff !important;
+  border-radius: 14px !important;
+  width: 92% !important;
+  max-width: 540px !important;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25), 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+  border: 1px solid #e1e4e8 !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+  color: #1f2328 !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+  animation: uetdl-slide-up 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+@keyframes uetdl-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes uetdl-slide-up {
+  from { transform: translateY(16px) scale(0.98); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.uetdl-modal-header {
+  padding: 16px 20px !important;
+  border-bottom: 1px solid #e1e4e8 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  background: #f6f8fa !important;
+}
+
+.uetdl-modal-title {
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  color: #1f2328 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+.uetdl-modal-close {
+  background: none !important;
+  border: none !important;
+  font-size: 20px !important;
+  color: #656d76 !important;
+  cursor: pointer !important;
+  padding: 0 4px !important;
+  line-height: 1 !important;
+  border-radius: 4px !important;
+}
+
+.uetdl-modal-close:hover {
+  color: #cf222e !important;
+  background: #ffebe9 !important;
+}
+
+.uetdl-modal-body {
+  padding: 18px 20px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  max-height: 70vh !important;
+  overflow-y: auto !important;
+}
+
+.uetdl-option-card {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 12px !important;
+  padding: 12px 14px !important;
+  border: 1.5px solid #d0d7de !important;
+  border-radius: 10px !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+  background: #ffffff !important;
+}
+
+.uetdl-option-card:hover {
+  border-color: #0969da !important;
+  background: #f0f7ff !important;
+}
+
+.uetdl-option-card.uetdl-selected {
+  border-color: #0969da !important;
+  background: #f0f7ff !important;
+  box-shadow: 0 0 0 1px #0969da !important;
+}
+
+.uetdl-option-card input[type="radio"] {
+  margin-top: 3px !important;
+  accent-color: #0969da !important;
+  width: 17px !important;
+  height: 17px !important;
+  cursor: pointer !important;
+  flex-shrink: 0 !important;
+}
+
+.uetdl-option-content {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+  flex: 1 !important;
+}
+
+.uetdl-option-title {
+  font-weight: 600 !important;
+  font-size: 13.5px !important;
+  color: #1f2328 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+
+.uetdl-option-badge {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: #0969da !important;
+  background: #ddf4ff !important;
+  padding: 1px 6px !important;
+  border-radius: 10px !important;
+}
+
+.uetdl-option-desc {
+  font-size: 12px !important;
+  color: #656d76 !important;
+  line-height: 1.4 !important;
+}
+
+.uetdl-subfolder-box {
+  margin-top: 6px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+}
+
+.uetdl-subfolder-box span {
+  font-size: 12px !important;
+  color: #57606a !important;
+  font-family: monospace !important;
+}
+
+.uetdl-subfolder-input {
+  width: 100% !important;
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+  border: 1px solid #d0d7de !important;
+  border-radius: 6px !important;
+  outline: none !important;
+  box-sizing: border-box !important;
+  background: #ffffff !important;
+  color: #1f2328 !important;
+}
+
+.uetdl-subfolder-input:focus {
+  border-color: #0969da !important;
+  box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.15) !important;
+}
+
+.uetdl-modal-footer {
+  padding: 12px 20px !important;
+  border-top: 1px solid #e1e4e8 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  background: #f6f8fa !important;
+}
+
+.uetdl-remember-label {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  font-size: 12px !important;
+  color: #57606a !important;
+  cursor: pointer !important;
+  user-select: none !important;
+}
+
+.uetdl-remember-label input[type="checkbox"] {
+  accent-color: #0969da !important;
+  cursor: pointer !important;
+}
+
+.uetdl-modal-actions {
+  display: flex !important;
+  gap: 8px !important;
+}
+
+.uetdl-modal-actions button {
+  padding: 7px 14px !important;
+  border-radius: 6px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  cursor: pointer !important;
+  outline: none !important;
+  border: 1px solid #d0d7de !important;
+  transition: all 0.15s ease !important;
+}
+
+.uetdl-modal-actions .uetdl-btn-cancel {
+  background: #ffffff !important;
+  color: #24292f !important;
+}
+
+.uetdl-modal-actions .uetdl-btn-cancel:hover {
+  background: #f3f4f6 !important;
+}
+
+.uetdl-modal-actions .uetdl-btn-confirm {
+  background: #0969da !important;
+  border-color: #0969da !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+.uetdl-modal-actions .uetdl-btn-confirm:hover {
+  background: #0856b5 !important;
+  border-color: #0856b5 !important;
+}
+
+/* Hộp tiến trình tải/nén */
+.uetdl-progress-box {
+  background: #f6f8fa !important;
+  border: 1px solid #d0d7de !important;
+  border-radius: 8px !important;
+  padding: 12px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+}
+
+.uetdl-progress-text {
+  font-size: 12.5px !important;
+  color: #1f2328 !important;
+  font-weight: 500 !important;
+}
+
+.uetdl-progress-bar-bg {
+  width: 100% !important;
+  height: 8px !important;
+  background: #e1e4e8 !important;
+  border-radius: 4px !important;
+  overflow: hidden !important;
+}
+
+.uetdl-progress-bar-fill {
+  height: 100% !important;
+  background: #0969da !important;
+  border-radius: 4px !important;
+  transition: width 0.25s ease !important;
+  width: 0%;
+}

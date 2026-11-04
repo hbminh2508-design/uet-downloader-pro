@@ -293,15 +293,16 @@
   }
 
   // -------------------------------------------------------------
-  // 4. Kích hoạt tải (Qua Background Script & Tự động đóng tab)
+  // 4. Kích hoạt tải & Xử lý File/ZIP/Thư mục
   // -------------------------------------------------------------
-  async function triggerDownload(url, filename) {
+  async function triggerDownload(url, filename, options = {}) {
     if (!url) return false;
+    const { saveAs = false, subfolder = '' } = options;
 
     // Gửi yêu cầu sang background.js để tải qua Downloads API hoặc mở tab tự đóng
     try {
       const res = await new Promise((resolve) => {
-        api.runtime.sendMessage({ action: 'downloadFile', url, filename }, (response) => {
+        api.runtime.sendMessage({ action: 'downloadFile', url, filename, saveAs, subfolder }, (response) => {
           if (api.runtime.lastError || !response || !response.success) {
             resolve(null);
           } else {
@@ -324,6 +325,324 @@
     } catch (e) {
       return false;
     }
+  }
+
+  // Lấy dữ liệu nhị phân (bytes) của file (cho File System Handle & nén ZIP)
+  async function getFileBytes(url) {
+    if (!url) return null;
+
+    // 1. Thử fetch trực tiếp trong trang (cho các file nội bộ Canvas)
+    try {
+      const res = await fetch(url, { credentials: 'include' });
+      if (res.ok) {
+        const buf = await res.arrayBuffer();
+        return new Uint8Array(buf);
+      }
+    } catch (e) {}
+
+    // 2. Fetch qua background script (có host_permissions *://*/* để bỏ qua CORS)
+    return new Promise((resolve) => {
+      api.runtime.sendMessage({ action: 'fetchBlob', url }, (res) => {
+        if (api.runtime.lastError || !res || !res.success || !res.base64) {
+          resolve(null);
+        } else {
+          try {
+            const binary = atob(res.base64);
+            const len = binary.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+              bytes[i] = binary.charCodeAt(i);
+            }
+            resolve(bytes);
+          } catch (err) {
+            resolve(null);
+          }
+        }
+      });
+    });
+  }
+
+  // Tạo file ZIP thuần JS chuẩn UTF-8 & CRC-32 (Không phụ thuộc thư viện ngoài)
+  function createZipUint8Array(files) {
+    const crcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      crcTable[i] = c;
+    }
+
+    function getCrc32(buf) {
+      let crc = 0xFFFFFFFF;
+      for (let i = 0; i < buf.length; i++) {
+        crc = (crc >>> 8) ^ crcTable[(crc ^ buf[i]) & 0xFF];
+      }
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    const textEncoder = new TextEncoder();
+    const fileRecords = [];
+    let offset = 0;
+    const parts = [];
+
+    for (const file of files) {
+      const nameBytes = textEncoder.encode(file.name);
+      const dataBytes = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
+      const crc = getCrc32(dataBytes);
+      const size = dataBytes.length;
+
+      const localHeader = new Uint8Array(30);
+      const lhView = new DataView(localHeader.buffer);
+      lhView.setUint32(0, 0x04034b50, true);
+      lhView.setUint16(4, 20, true);
+      lhView.setUint16(6, 0x0800, true);
+      lhView.setUint16(8, 0, true);
+      lhView.setUint16(10, 0, true);
+      lhView.setUint16(12, 0, true);
+      lhView.setUint32(14, crc, true);
+      lhView.setUint32(18, size, true);
+      lhView.setUint32(22, size, true);
+      lhView.setUint16(26, nameBytes.length, true);
+      lhView.setUint16(28, 0, true);
+
+      fileRecords.push({ nameBytes, crc, size, offset });
+      parts.push(localHeader, nameBytes, dataBytes);
+      offset += localHeader.length + nameBytes.length + size;
+    }
+
+    const cdStartOffset = offset;
+    let cdSize = 0;
+
+    for (const rec of fileRecords) {
+      const cdHeader = new Uint8Array(46);
+      const cdView = new DataView(cdHeader.buffer);
+      cdView.setUint32(0, 0x02014b50, true);
+      cdView.setUint16(4, 20, true);
+      cdView.setUint16(6, 20, true);
+      cdView.setUint16(8, 0x0800, true);
+      cdView.setUint16(10, 0, true);
+      cdView.setUint16(12, 0, true);
+      cdView.setUint16(14, 0, true);
+      cdView.setUint32(16, rec.crc, true);
+      cdView.setUint32(20, rec.size, true);
+      cdView.setUint32(24, rec.size, true);
+      cdView.setUint16(28, rec.nameBytes.length, true);
+      cdView.setUint16(30, 0, true);
+      cdView.setUint16(32, 0, true);
+      cdView.setUint16(34, 0, true);
+      cdView.setUint16(36, 0, true);
+      cdView.setUint32(38, 0, true);
+      cdView.setUint32(42, rec.offset, true);
+
+      parts.push(cdHeader, rec.nameBytes);
+      cdSize += cdHeader.length + rec.nameBytes.length;
+    }
+
+    const eocd = new Uint8Array(22);
+    const eocdView = new DataView(eocd.buffer);
+    eocdView.setUint32(0, 0x06054b50, true);
+    eocdView.setUint16(4, 0, true);
+    eocdView.setUint16(6, 0, true);
+    eocdView.setUint16(8, fileRecords.length, true);
+    eocdView.setUint16(10, fileRecords.length, true);
+    eocdView.setUint32(12, cdSize, true);
+    eocdView.setUint32(16, cdStartOffset, true);
+    eocdView.setUint16(20, 0, true);
+
+    parts.push(eocd);
+
+    let totalLen = 0;
+    for (const part of parts) totalLen += part.length;
+    const result = new Uint8Array(totalLen);
+    let pos = 0;
+    for (const part of parts) {
+      result.set(part, pos);
+      pos += part.length;
+    }
+
+    return result;
+  }
+
+  // Tự động nhận diện tên thư mục theo Khóa học / Chương
+  function getDefaultFolderName() {
+    const breadcrumb = document.querySelector('#breadcrumbs, .breadcrumb, nav[aria-label="breadcrumbs"]');
+    if (breadcrumb) {
+      const items = [...breadcrumb.querySelectorAll('li, a, span')]
+        .map(el => el.textContent.trim())
+        .filter(t => t && !/^(trang chủ|home|các khóa học|courses|các học phần)$/i.test(t));
+      if (items.length > 0) {
+        const last = items[items.length - 1];
+        const clean = last.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+        if (clean.length >= 2) return clean;
+      }
+    }
+
+    const header = document.querySelector('h1, h2.title, .course-title, #course_title');
+    if (header && header.textContent.trim()) {
+      const clean = header.textContent.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+      if (clean.length >= 2) return clean;
+    }
+
+    const docTitle = document.title.split(/[:|\-–]/)[0].trim();
+    if (docTitle && docTitle.length >= 2) {
+      return docTitle.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+    }
+
+    return 'UET_TaiLieu';
+  }
+
+  // Hộp thoại Chọn Nơi Tải Xuống (File Explorer / File ZIP / Thư mục con)
+  function promptDestinationDialog({ itemCount = 0, isSettingsOnly = false }) {
+    return new Promise((resolve) => {
+      const existingModal = document.querySelector('.uetdl-modal-overlay');
+      if (existingModal) existingModal.remove();
+
+      api.storage.local.get(['uetdl_save_mode', 'uetdl_subfolder', 'uetdl_remember'], (stored) => {
+        const hasDirPicker = typeof window.showDirectoryPicker === 'function';
+        const defaultMode = stored.uetdl_save_mode || (hasDirPicker ? 'dir' : 'zip');
+        const defaultSub = stored.uetdl_subfolder || getDefaultFolderName();
+        const defaultRemember = Boolean(stored.uetdl_remember);
+
+        const overlay = document.createElement('div');
+        overlay.className = 'uetdl-modal-overlay';
+
+        overlay.innerHTML =
+          '<div class="uetdl-modal" role="dialog" aria-modal="true">' +
+            '<div class="uetdl-modal-header">' +
+              '<div class="uetdl-modal-title">' +
+                '<span>📁 Tùy chọn nơi tải xuống ' + (itemCount > 0 ? '(' + itemCount + ' mục)' : '') + '</span>' +
+              '</div>' +
+              '<button class="uetdl-modal-close" type="button" title="Đóng">&times;</button>' +
+            '</div>' +
+
+            '<div class="uetdl-modal-body">' +
+              '<label class="uetdl-option-card ' + (defaultMode === 'dir' ? 'uetdl-selected' : '') + '">' +
+                '<input type="radio" name="uetdl-mode" value="dir" ' + (defaultMode === 'dir' ? 'checked' : '') + '>' +
+                '<div class="uetdl-option-content">' +
+                  '<div class="uetdl-option-title">' +
+                    '<span>📁 Chọn thư mục lưu trên máy (File Explorer)</span>' +
+                    (hasDirPicker ? '<span class="uetdl-option-badge">Trực tiếp</span>' : '') +
+                  '</div>' +
+                  '<div class="uetdl-option-desc">' +
+                    (hasDirPicker 
+                      ? 'Mở hộp thoại File Explorer để bạn chọn thư mục trên máy tính, tất cả file đã chọn sẽ được lưu vào đó.' 
+                      : 'Mở File Explorer chọn vị trí lưu từng file (Save As) cho từng tài liệu đã chọn.') +
+                  '</div>' +
+                '</div>' +
+              '</label>' +
+
+              '<label class="uetdl-option-card ' + (defaultMode === 'zip' ? 'uetdl-selected' : '') + '">' +
+                '<input type="radio" name="uetdl-mode" value="zip" ' + (defaultMode === 'zip' ? 'checked' : '') + '>' +
+                '<div class="uetdl-option-content">' +
+                  '<div class="uetdl-option-title">' +
+                    '<span>📦 Nén tất cả vào 1 file ZIP</span>' +
+                    '<span class="uetdl-option-badge">Khuyên dùng</span>' +
+                  '</div>' +
+                  '<div class="uetdl-option-desc">' +
+                    'Tự động nén tất cả file đã chọn vào 1 file ZIP gọn gàng. Hộp thoại File Explorer sẽ mở lên 1 lần để bạn chọn nơi lưu file ZIP trên máy tính.' +
+                  '</div>' +
+                '</div>' +
+              '</label>' +
+
+              '<label class="uetdl-option-card ' + (defaultMode === 'subfolder' ? 'uetdl-selected' : '') + '">' +
+                '<input type="radio" name="uetdl-mode" value="subfolder" ' + (defaultMode === 'subfolder' ? 'checked' : '') + '>' +
+                '<div class="uetdl-option-content">' +
+                  '<div class="uetdl-option-title">' +
+                    '<span>📂 Lưu vào thư mục riêng trong Downloads</span>' +
+                  '</div>' +
+                  '<div class="uetdl-option-desc">' +
+                    'Tất cả file sẽ được gom vào thư mục con trong thư mục Downloads của bạn:' +
+                  '</div>' +
+                  '<div class="uetdl-subfolder-box">' +
+                    '<span>Downloads /</span>' +
+                    '<input type="text" class="uetdl-subfolder-input" value="' + defaultSub + '" placeholder="Tên thư mục...">' +
+                  '</div>' +
+                '</div>' +
+              '</label>' +
+
+              '<label class="uetdl-option-card ' + (defaultMode === 'direct' ? 'uetdl-selected' : '') + '">' +
+                '<input type="radio" name="uetdl-mode" value="direct" ' + (defaultMode === 'direct' ? 'checked' : '') + '>' +
+                '<div class="uetdl-option-content">' +
+                  '<div class="uetdl-option-title">' +
+                    '<span>⚡ Tải nhanh vào thư mục Downloads mặc định</span>' +
+                  '</div>' +
+                  '<div class="uetdl-option-desc">' +
+                    'Tải trực tiếp từng file vào thư mục Downloads của trình duyệt mà không cần tạo thư mục riêng.' +
+                  '</div>' +
+                '</div>' +
+              '</label>' +
+            '</div>' +
+
+            '<div class="uetdl-modal-footer">' +
+              '<label class="uetdl-remember-label">' +
+                '<input type="checkbox" id="uetdl-remember-cb" ' + (defaultRemember ? 'checked' : '') + '>' +
+                '<span>Ghi nhớ lựa chọn này</span>' +
+              '</label>' +
+              '<div class="uetdl-modal-actions">' +
+                '<button type="button" class="uetdl-btn-cancel">Hủy</button>' +
+                '<button type="button" class="uetdl-btn-confirm">' + (isSettingsOnly ? 'Lưu cấu hình' : 'Bắt đầu tải ⬇') + '</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+
+        // Xử lý chuyển đổi giao diện khi chọn radio
+        const cards = overlay.querySelectorAll('.uetdl-option-card');
+        const radios = overlay.querySelectorAll('input[name="uetdl-mode"]');
+        radios.forEach(radio => {
+          radio.addEventListener('change', () => {
+            cards.forEach(c => c.classList.remove('uetdl-selected'));
+            radio.closest('.uetdl-option-card').classList.add('uetdl-selected');
+          });
+        });
+
+        const closeModal = (result = null) => {
+          overlay.remove();
+          resolve(result);
+        };
+
+        overlay.querySelector('.uetdl-modal-close').addEventListener('click', () => closeModal(null));
+        overlay.querySelector('.uetdl-btn-cancel').addEventListener('click', () => closeModal(null));
+        overlay.addEventListener('click', (e) => {
+          if (e.target === overlay) closeModal(null);
+        });
+
+        // Bấm nút Xác nhận / Bắt đầu tải
+        overlay.querySelector('.uetdl-btn-confirm').addEventListener('click', async () => {
+          const selectedRadio = overlay.querySelector('input[name="uetdl-mode"]:checked');
+          const mode = selectedRadio ? selectedRadio.value : 'dir';
+          const subfolderInput = overlay.querySelector('.uetdl-subfolder-input');
+          const subfolder = (subfolderInput ? subfolderInput.value : defaultSub).trim() || 'UET_TaiLieu';
+          const remember = overlay.querySelector('#uetdl-remember-cb').checked;
+
+          // Lưu cài đặt vào storage
+          api.storage.local.set({
+            uetdl_save_mode: mode,
+            uetdl_subfolder: subfolder,
+            uetdl_remember: remember
+          });
+
+          // GỌI NGAY window.showDirectoryPicker() TRONG USER GESTURE CỦA NÚT BẤM NÀY
+          let dirHandle = null;
+          if (mode === 'dir' && hasDirPicker && !isSettingsOnly) {
+            try {
+              dirHandle = await window.showDirectoryPicker({ mode: 'readwrite', startIn: 'downloads' });
+            } catch (err) {
+              if (err.name === 'AbortError') {
+                showToast('ℹ️ Bạn đã hủy chọn thư mục.');
+                closeModal(null);
+                return;
+              }
+              console.warn('[UET Downloader] showDirectoryPicker error:', err);
+            }
+          }
+
+          closeModal({ mode, subfolder, dirHandle, remember });
+        });
+
+        document.body.appendChild(overlay);
+      });
+    });
   }
 
   // -------------------------------------------------------------
@@ -549,11 +868,13 @@
       '<button id="uetdl-btn-all" type="button" title="Chọn tất cả các mục trên trang">Chọn tất cả</button>' +
       '<button id="uetdl-btn-none" type="button" title="Bỏ chọn tất cả">Bỏ chọn</button>' +
       '<button id="uetdl-btn-dl" type="button" class="uetdl-btn-primary" title="Bắt đầu tải các mục đã chọn">Tải đã chọn</button>' +
+      '<button id="uetdl-btn-settings" type="button" class="uetdl-btn-settings" title="Cài đặt nơi lưu và phương thức tải (File Explorer / ZIP / Thư mục)">⚙️</button>' +
       '<span class="uetdl-credit">by HBM - Dawn</span>';
 
     const btnAll = bar.querySelector('#uetdl-btn-all');
     const btnNone = bar.querySelector('#uetdl-btn-none');
     const btnDl = bar.querySelector('#uetdl-btn-dl');
+    const btnSettings = bar.querySelector('#uetdl-btn-settings');
 
     btnAll.addEventListener('click', (e) => {
       e.preventDefault();
@@ -577,6 +898,12 @@
       e.preventDefault();
       e.stopPropagation();
       await downloadSelected(btnDl);
+    });
+
+    btnSettings.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      await promptDestinationDialog({ itemCount: selected().length, isSettingsOnly: true });
     });
 
     document.body.appendChild(bar);
@@ -617,7 +944,7 @@
   }
 
   // -------------------------------------------------------------
-  // 7. Quy trình Tải nhiều File liên tiếp
+  // 7. Quy trình Tải nhiều File liên tiếp (Hỗ trợ File Explorer / ZIP / Thư mục)
   // -------------------------------------------------------------
   async function downloadSelected(btn) {
     const items = selected();
@@ -626,33 +953,163 @@
       return;
     }
 
+    // Đọc tùy chọn đã lưu từ trước
+    const stored = await new Promise(r => api.storage.local.get(['uetdl_save_mode', 'uetdl_subfolder', 'uetdl_remember'], r));
+    let config = null;
+
+    if (stored && stored.uetdl_remember && stored.uetdl_save_mode) {
+      // Nếu đã ghi nhớ chế độ 'dir' và trình duyệt có File System Access:
+      if (stored.uetdl_save_mode === 'dir' && typeof window.showDirectoryPicker === 'function') {
+        try {
+          const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite', startIn: 'downloads' });
+          config = { mode: 'dir', subfolder: stored.uetdl_subfolder, dirHandle };
+        } catch (err) {
+          if (err.name === 'AbortError') {
+            showToast('ℹ️ Bạn đã hủy chọn thư mục.');
+            return;
+          }
+        }
+      } else {
+        config = {
+          mode: stored.uetdl_save_mode,
+          subfolder: stored.uetdl_subfolder || getDefaultFolderName()
+        };
+      }
+    }
+
+    // Nếu chưa ghi nhớ hoặc cần mở hộp thoại
+    if (!config) {
+      config = await promptDestinationDialog({ itemCount: items.length, isSettingsOnly: false });
+      if (!config) return; // Người dùng đã hủy hoặc đóng
+    }
+
     btn.disabled = true;
     const originalText = btn.innerHTML;
     let successCount = 0;
     let skipCount = 0;
 
+    const { mode, subfolder, dirHandle } = config;
+
+    // -------------------------------------------------------------
+    // CHẾ ĐỘ 1: Lưu trực tiếp vào Thư mục qua File Explorer Handle
+    // -------------------------------------------------------------
+    if (mode === 'dir' && dirHandle) {
+      showToast(`📁 Bắt đầu lưu vào thư mục: <b>${dirHandle.name}</b>...`, 3000);
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const displayName = item.dataset.name || `Tài liệu ${i + 1}`;
+        btn.textContent = `⏳ Lấy link ${i + 1}/${items.length}...`;
+
+        try {
+          const info = await resolveDownloadInfo(item);
+          if (!info || !info.url) {
+            skipCount++;
+            continue;
+          }
+
+          btn.textContent = `💾 Lưu ${i + 1}/${items.length}...`;
+          const fileBytes = await getFileBytes(info.url);
+
+          if (fileBytes && fileBytes.length > 0) {
+            const fileHandle = await dirHandle.getFileHandle(info.filename, { create: true });
+            const writable = await fileHandle.createWritable();
+            await writable.write(fileBytes);
+            await writable.close();
+            successCount++;
+          } else {
+            // Fallback tải qua background nếu không trích xuất được byte trực tiếp
+            await triggerDownload(info.url, info.filename);
+            successCount++;
+          }
+        } catch (err) {
+          console.error('[UET Downloader] Lỗi lưu vào thư mục:', displayName, err);
+          skipCount++;
+        }
+      }
+
+      btn.innerHTML = originalText;
+      btn.disabled = false;
+      showToast(`🎉 Đã lưu thành công <b>${successCount}/${items.length}</b> tài liệu vào thư mục <b>${dirHandle.name}</b>!`, 4500);
+      return;
+    }
+
+    // -------------------------------------------------------------
+    // CHẾ ĐỘ 2: Đóng gói thành 1 file ZIP (Mở File Explorer chọn nơi lưu)
+    // -------------------------------------------------------------
+    if (mode === 'zip') {
+      const zipFiles = [];
+      showToast(`📦 Đang tải và thu thập ${items.length} tài liệu để nén...`, 3500);
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const displayName = item.dataset.name || `Tài liệu ${i + 1}`;
+        btn.textContent = `⏳ Thu thập ${i + 1}/${items.length}...`;
+
+        try {
+          const info = await resolveDownloadInfo(item);
+          if (!info || !info.url) {
+            skipCount++;
+            continue;
+          }
+
+          const fileBytes = await getFileBytes(info.url);
+          if (fileBytes && fileBytes.length > 0) {
+            zipFiles.push({ name: info.filename, data: fileBytes });
+            successCount++;
+          } else {
+            skipCount++;
+          }
+        } catch (err) {
+          console.error('[UET Downloader] Lỗi nén file:', displayName, err);
+          skipCount++;
+        }
+      }
+
+      if (zipFiles.length > 0) {
+        btn.textContent = `📦 Đang nén ${zipFiles.length} file...`;
+        const zipBuffer = createZipUint8Array(zipFiles);
+        const zipBlob = new Blob([zipBuffer], { type: 'application/zip' });
+        const blobUrl = URL.createObjectURL(zipBlob);
+        const zipName = `${subfolder || getDefaultFolderName()}.zip`;
+
+        btn.textContent = `📂 Đang mở File Explorer...`;
+        await triggerDownload(blobUrl, zipName, { saveAs: true });
+
+        showToast(`🎉 Đã nén thành công <b>${zipFiles.length}</b> file! File Explorer đã mở để bạn chọn nơi lưu file ZIP.`, 5000);
+      } else {
+        showToast('⚠️ Không thu thập được tài liệu nào để nén ZIP.');
+      }
+
+      btn.innerHTML = originalText;
+      btn.disabled = false;
+      return;
+    }
+
+    // -------------------------------------------------------------
+    // CHẾ ĐỘ 3 & 4: Lưu vào thư mục trong Downloads hoặc tải trực tiếp
+    // -------------------------------------------------------------
+    const isSaveAs = (mode === 'dir' && !dirHandle); // Fallback khi trình duyệt không hỗ trợ showDirectoryPicker
+    const targetSubfolder = (mode === 'subfolder') ? (subfolder || getDefaultFolderName()) : '';
+
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const displayName = item.dataset.name || `Tài liệu ${i + 1}`;
-      btn.textContent = `⏳ Đang lấy link ${i + 1}/${items.length}...`;
+      btn.textContent = `⏳ Lấy link ${i + 1}/${items.length}...`;
 
       try {
         const info = await resolveDownloadInfo(item);
-
         if (!info || !info.url) {
-          console.warn('[UET Downloader] Không tìm thấy link tải cho:', displayName);
           skipCount++;
-          showToast(`⏭️ Bỏ qua: "${displayName}" (không tìm thấy file)`, 2500);
           continue;
         }
 
         btn.textContent = `⬇ Đang tải ${i + 1}/${items.length}...`;
-
-        // Kích hoạt tải qua background (với cơ chế tự đóng tab)
-        await triggerDownload(info.url, info.filename);
+        await triggerDownload(info.url, info.filename, {
+          saveAs: isSaveAs,
+          subfolder: targetSubfolder
+        });
         successCount++;
-
-        // Giãn cách 1.2s để trình duyệt hoàn tất xử lý từng file
         await new Promise(r => setTimeout(r, 1200));
       } catch (err) {
         console.error('[UET Downloader] Lỗi khi tải:', displayName, err);
@@ -664,7 +1121,8 @@
     btn.disabled = false;
 
     if (successCount > 0) {
-      showToast(`🎉 Đã tải hoàn tất <b>${successCount}/${items.length}</b> tài liệu!`);
+      const locationDesc = targetSubfolder ? `vào thư mục Downloads/${targetSubfolder}` : '';
+      showToast(`🎉 Đã tải hoàn tất <b>${successCount}/${items.length}</b> tài liệu ${locationDesc}!`, 4000);
     } else {
       showToast('⚠️ Không tải được tài liệu nào trong các mục đã chọn.');
     }
